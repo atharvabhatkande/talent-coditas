@@ -1,0 +1,228 @@
+{
+  "info": {
+    "_postman_id": "f87c16ba-211f-4eec-ae30-a7cdd3be15f4",
+    "name": "Talenta API",
+    "description": "Bootstrap the first admin with adminPassword, then run Admin login to store its access and refresh tokens. The collection pre-request script attaches the current access token and attempts token rotation shortly before expiry.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "adminEmail", "value": "admin@talenta.local" },
+    { "key": "adminPassword", "value": "ChangeMe123!" },
+    { "key": "candidateEmail", "value": "candidate@talenta.local" },
+    { "key": "recruiterEmail", "value": "recruiter@talenta.local" },
+    { "key": "loginEmail", "value": "admin@talenta.local" },
+    { "key": "otpCode", "value": "" },
+    { "key": "accessToken", "value": "" },
+    { "key": "refreshToken", "value": "" },
+    { "key": "accessTokenExpiresAt", "value": "0" },
+    { "key": "adminId", "value": "" },
+    { "key": "candidateAccountId", "value": "" },
+    { "key": "recruiterAccountId", "value": "" },
+    { "key": "jobId", "value": "" },
+    { "key": "applicationId", "value": "" },
+    { "key": "offerId", "value": "" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const token = pm.collectionVariables.get('accessToken');",
+          "const refreshToken = pm.collectionVariables.get('refreshToken');",
+          "const expiresAt = Number(pm.collectionVariables.get('accessTokenExpiresAt') || 0);",
+          "const requestUrl = pm.request.url.toString();",
+          "const isRefreshRequest = requestUrl.includes('/api/auth/refresh');",
+          "if (token && refreshToken && expiresAt && Date.now() >= expiresAt && !isRefreshRequest) {",
+          "  pm.sendRequest({",
+          "    url: pm.collectionVariables.get('baseUrl') + '/api/auth/refresh',",
+          "    method: 'POST',",
+          "    header: { 'Content-Type': 'application/json' },",
+          "    body: { mode: 'raw', raw: JSON.stringify({ refreshToken: refreshToken }) }",
+          "  }, (error, response) => {",
+          "    if (error || response.code !== 200) { console.warn('Automatic token refresh failed. Run Auth / Refresh current session.', error); return; }",
+          "    const data = response.json().data;",
+          "    pm.collectionVariables.set('accessToken', data.accessToken);",
+          "    pm.collectionVariables.set('refreshToken', data.refreshToken);",
+          "    pm.collectionVariables.set('accessTokenExpiresAt', String(Date.now() + (14 * 60 * 1000)));",
+          "    pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + data.accessToken });",
+          "  });",
+          "} else if (token) {",
+          "  pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + token });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Bootstrap first admin",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"firstName\": \"Admin\",\n  \"lastName\": \"User\",\n  \"password\": \"{{adminPassword}}\"\n}" },
+            "url": "{{baseUrl}}/api/auth/bootstrap-admin"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) { pm.collectionVariables.set('adminId', pm.response.json().data.id); }"] } }]
+        },
+        {
+          "name": "Admin login and save tokens",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}" },
+            "url": "{{baseUrl}}/api/auth/admin/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Admin login succeeds', () => pm.response.to.have.status(200));", "const data = pm.response.json().data;", "pm.collectionVariables.set('accessToken', data.accessToken);", "pm.collectionVariables.set('refreshToken', data.refreshToken);", "pm.collectionVariables.set('accessTokenExpiresAt', String(Date.now() + (14 * 60 * 1000)));", "pm.collectionVariables.set('activeUserId', data.userId);", "pm.collectionVariables.set('activeRole', data.role);"] } }]
+        },
+        {
+          "name": "Request OTP for active user",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{loginEmail}}\"\n}" },
+            "url": "{{baseUrl}}/api/auth/request-code"
+          }
+        },
+        {
+          "name": "Verify OTP and save tokens",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{loginEmail}}\",\n  \"code\": \"{{otpCode}}\"\n}" },
+            "url": "{{baseUrl}}/api/auth/verify-code"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('OTP verification succeeds', () => pm.response.to.have.status(200));", "const data = pm.response.json().data;", "pm.collectionVariables.set('accessToken', data.accessToken);", "pm.collectionVariables.set('refreshToken', data.refreshToken);", "pm.collectionVariables.set('accessTokenExpiresAt', String(Date.now() + (14 * 60 * 1000)));", "pm.collectionVariables.set('activeUserId', data.userId);", "pm.collectionVariables.set('activeRole', data.role);"] } }]
+        },
+        {
+          "name": "Refresh current session",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}" },
+            "url": "{{baseUrl}}/api/auth/refresh"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Token rotation succeeds', () => pm.response.to.have.status(200));", "const data = pm.response.json().data;", "pm.collectionVariables.set('accessToken', data.accessToken);", "pm.collectionVariables.set('refreshToken', data.refreshToken);", "pm.collectionVariables.set('accessTokenExpiresAt', String(Date.now() + (14 * 60 * 1000)));"] } }]
+        },
+        {
+          "name": "Logout current session",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}" },
+            "url": "{{baseUrl}}/api/auth/logout"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 200) { pm.collectionVariables.unset('accessToken'); pm.collectionVariables.unset('refreshToken'); pm.collectionVariables.set('accessTokenExpiresAt', '0'); }"] } }]
+        },
+        {
+          "name": "Admin - Create candidate account",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{candidateEmail}}\",\n  \"firstName\": \"Casey\",\n  \"lastName\": \"Candidate\",\n  \"role\": \"CANDIDATE\"\n}" },
+            "url": "{{baseUrl}}/api/auth/admin/users"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) { pm.collectionVariables.set('candidateAccountId', pm.response.json().data.id); }"] } }]
+        },
+        {
+          "name": "Admin - Create recruiter account",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{recruiterEmail}}\",\n  \"firstName\": \"Riley\",\n  \"lastName\": \"Recruiter\",\n  \"role\": \"RECRUITER\"\n}" },
+            "url": "{{baseUrl}}/api/auth/admin/users"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) { pm.collectionVariables.set('recruiterAccountId', pm.response.json().data.id); }"] } }]
+        },
+        {
+          "name": "Admin - Change account role",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"role\": \"CANDIDATE\" }" },
+            "url": "{{baseUrl}}/api/auth/admin/users/{{candidateAccountId}}/role"
+          }
+        },
+        {
+          "name": "Admin - Deactivate account",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/api/auth/admin/users/{{candidateAccountId}}" }
+        }
+      ]
+    },
+    {
+      "name": "Jobs and profiles",
+      "item": [
+        { "name": "Browse open jobs", "request": { "method": "GET", "url": "{{baseUrl}}/api/jobs?page=0&size=10" } },
+        { "name": "Get open job", "request": { "method": "GET", "url": "{{baseUrl}}/api/jobs/{{jobId}}" } },
+        {
+          "name": "Candidate - Upsert profile",
+          "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"highestEducation\": \"B.Tech Computer Science\",\n  \"yearsOfExperience\": 3,\n  \"profilePhoto\": \"https://example.test/profile.jpg\",\n  \"summary\": \"Java backend engineer\"\n}" }, "url": "{{baseUrl}}/api/jobs/candidates/me" }
+        },
+        { "name": "Candidate - Get profile", "request": { "method": "GET", "url": "{{baseUrl}}/api/jobs/candidates/me" } },
+        {
+          "name": "Candidate - Add skill",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"name\": \"Java\" }" }, "url": "{{baseUrl}}/api/jobs/candidates/me/skills" }
+        },
+        {
+          "name": "Candidate - Add work experience",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"company\": \"Example Labs\",\n  \"position\": \"Backend Engineer\",\n  \"description\": \"Built REST APIs\",\n  \"startDate\": \"2023-01-01\",\n  \"endDate\": null,\n  \"current\": true\n}" }, "url": "{{baseUrl}}/api/jobs/candidates/me/experience" }
+        },
+        {
+          "name": "Recruiter - Upsert profile",
+          "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"companyName\": \"Talenta Labs\", \"companyDescription\": \"Hiring software teams\" }" }, "url": "{{baseUrl}}/api/jobs/recruiters/me" }
+        },
+        { "name": "Recruiter - Get profile", "request": { "method": "GET", "url": "{{baseUrl}}/api/jobs/recruiters/me" } },
+        {
+          "name": "Recruiter - Create job",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"title\": \"Java Backend Engineer\",\n  \"description\": \"Build reliable Spring Boot services.\",\n  \"requirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"department\": \"Engineering\",\n  \"experienceRequired\": 3,\n  \"jobRole\": \"Backend Engineer\"\n}" }, "url": "{{baseUrl}}/api/jobs" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) { pm.collectionVariables.set('jobId', pm.response.json().data.id); }"] } }]
+        },
+        { "name": "Recruiter - My jobs", "request": { "method": "GET", "url": "{{baseUrl}}/api/jobs/my?page=0&size=10" } },
+        { "name": "Recruiter - Close job", "request": { "method": "PATCH", "url": "{{baseUrl}}/api/jobs/{{jobId}}/close" } }
+      ]
+    },
+    {
+      "name": "Applications and offers",
+      "item": [
+        {
+          "name": "Candidate - Submit application",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"jobId\": \"{{jobId}}\",\n  \"resumeUrl\": \"https://example.test/resume.pdf\",\n  \"resumeText\": \"Three years of Java and Spring Boot experience.\",\n  \"coverLetter\": \"I am excited to apply for this role.\"\n}" }, "url": "{{baseUrl}}/api/applications" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) { pm.collectionVariables.set('applicationId', pm.response.json().data.id); }"] } }]
+        },
+        { "name": "Candidate - My applications", "request": { "method": "GET", "url": "{{baseUrl}}/api/applications/me" } },
+        { "name": "Get application by ID", "request": { "method": "GET", "url": "{{baseUrl}}/api/applications/{{applicationId}}" } },
+        { "name": "Recruiter - Job application queue", "request": { "method": "GET", "url": "{{baseUrl}}/api/applications/job/{{jobId}}" } },
+        { "name": "Admin - All applications", "request": { "method": "GET", "url": "{{baseUrl}}/api/applications/admin/all" } },
+        {
+          "name": "Recruiter - Move to interview",
+          "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"status\": \"INTERVIEW\", \"comment\": \"Please schedule a technical interview.\" }" }, "url": "{{baseUrl}}/api/applications/{{applicationId}}/status" }
+        },
+        {
+          "name": "Recruiter - Put on hold",
+          "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"status\": \"HOLD\", \"comment\": \"Waiting for headcount approval.\" }" }, "url": "{{baseUrl}}/api/applications/{{applicationId}}/status" }
+        },
+        {
+          "name": "Recruiter - Reject application",
+          "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"status\": \"REJECTED\", \"comment\": \"Experience does not match this role.\" }" }, "url": "{{baseUrl}}/api/applications/{{applicationId}}/status" }
+        },
+        {
+          "name": "Recruiter - Create offer",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"comments\": \"We are pleased to offer you the role.\", \"expiresAt\": \"2027-01-31T12:00:00Z\" }" }, "url": "{{baseUrl}}/api/applications/{{applicationId}}/offer" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) { pm.collectionVariables.set('offerId', pm.response.json().data.id); }"] } }]
+        },
+        {
+          "name": "Candidate - Accept offer",
+          "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"status\": \"ACCEPTED\" }" }, "url": "{{baseUrl}}/api/applications/{{applicationId}}/offer/respond" }
+        },
+        {
+          "name": "Candidate - Decline offer",
+          "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"status\": \"DECLINED\" }" }, "url": "{{baseUrl}}/api/applications/{{applicationId}}/offer/respond" }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      mvc:
+        routes:
+          - id: auth
+            uri: http://localhost:8081
+            predicates:
+              - Path=/api/auth/**
+            filters:
+              - PrefixPath=/auth/v1
+          - id: jobs
+            uri: http://localhost:8082
+            predicates:
+              - Path=/api/jobs/**
+            filters:
+              - PrefixPath=/job/v1
+          - id: applications
+            uri: http://localhost:8083
+            predicates:
+              - Path=/api/applications/**
+            filters:
+              - PrefixPath=/application/v1
+        globalcors:
+          cors-configurations:
+            '[/**]':
+              allowed-origins: "http://localhost:3000"
+              allowed-methods: "*"
+              allowed-headers: "*"
+              allow-credentials: true
+
+server:
+  port: 8080
+
+jwt:
+  # Must match auth-service.jwt.secret because auth-service signs the tokens.
+  secret: ${JWT_SECRET:change-this-local-development-secret-to-at-least-32-bytes-long}
+
+logging:
+  level:
+    org.springframework: INFO
+    com.talenta: DEBUG
